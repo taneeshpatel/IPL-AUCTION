@@ -30,6 +30,8 @@ function RoomContainer({
     placeBid,
     passPlayer,
     togglePauseResume,
+    skipSet,
+    endAuction,
   } = useAuctionSocket(roomCode);
 
   if (!roomState) {
@@ -82,6 +84,8 @@ function RoomContainer({
       onPlaceBid={placeBid}
       onPassPlayer={passPlayer}
       onTogglePause={togglePauseResume}
+      onSkipSet={skipSet}
+      onEndAuction={endAuction}
       onGoToMyTeams={onGoToMyTeams}
       onLeaveRoom={onLeaveRoom}
     />

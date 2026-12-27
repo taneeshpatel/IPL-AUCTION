@@ -1439,6 +1439,7 @@ h3 {
 .strip__actions {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }

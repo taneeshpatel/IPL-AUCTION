@@ -765,6 +765,10 @@ class AuctionManager:
             await self.place_bid(state, user_id, raw_amount, websocket)
         elif event_type == "PASS_PLAYER":
             await self.pass_player(state, user_id, websocket)
+        elif event_type == "SKIP_SET":
+            await self.skip_set(state, user_id, payload.get("room_player_id"), websocket)
+        elif event_type == "END_AUCTION":
+            await self.end_auction(state, user_id, websocket)
         elif event_type == "PAUSE_RESUME":
             await self.toggle_pause_resume(state, user_id, websocket)
         else:
@@ -804,6 +808,69 @@ class AuctionManager:
 
         for ev in outgoing:
             await self._broadcast(state, ev)
+
+    async def end_auction(
+        self, state: RoomRuntimeState, user_id: int, websocket: WebSocket | None = None,
+    ) -> None:
+        outgoing: list[dict[str, Any]] = []
+        async with state.lock:
+            if user_id != state.host_user_id:
+                await self._send_error(websocket, "Only the host can end the auction")
+                return
+            if state.status not in {"IN_PROGRESS", "PAUSED"}:
+                await self._send_error(websocket, "The auction is not active")
+                return
+            minimum = state.rules.min_squad_size
+            if not state.participants or any(
+                team.players_bought_count < minimum for team in state.participants.values()
+            ):
+                await self._send_error(websocket, f"Every team needs at least {minimum} players")
+                return
+            if state.highest_bidder_participant_id is not None:
+                await self._send_error(websocket, "Wait for the active bid to settle before ending")
+                return
+            await self._advance_loop_unlocked(state, outgoing, end_early=True)
+
+        for event in outgoing:
+            await self._broadcast(state, event)
+
+    async def skip_set(
+        self, state: RoomRuntimeState, user_id: int, room_player_id: object,
+        websocket: WebSocket | None = None,
+    ) -> None:
+        outgoing: list[dict[str, Any]] = []
+        async with state.lock:
+            if user_id != state.host_user_id:
+                await self._send_error(websocket, "Only the host can skip a set")
+                return
+            player = state.current_player
+            if (state.status != "IN_PROGRESS" or player is None
+                    or type(room_player_id) is not int or room_player_id != player.room_player_id):
+                await self._send_error(websocket, "The selected player is no longer live")
+                return
+            if state.highest_bidder_participant_id is not None:
+                await self._send_error(websocket, "Wait for the active bid to settle before skipping")
+                return
+
+            async with self.session_factory() as session:
+                await session.execute(
+                    update(RoomPlayer).where(
+                        RoomPlayer.room_id == state.room_id,
+                        RoomPlayer.set_order == player.set_order,
+                        RoomPlayer.status == "PENDING",
+                    ).values(status="UNSOLD")
+                )
+                await session.commit()
+            state.timer.cancel()
+            state.current_player = None
+            state.passed_participant_ids.clear()
+            state.bid_history.clear()
+            outgoing.append({"type": "SET_SKIPPED", "set_name": player.set_name})
+            await self._advance_loop_unlocked(state, outgoing)
+            outgoing.append({"type": "ROOM_SNAPSHOT", "data": await self._build_snapshot_unlocked(state)})
+
+        for event in outgoing:
+            await self._broadcast(state, event)
 
     async def toggle_pause_resume(
         self,
@@ -1123,6 +1190,8 @@ class AuctionManager:
         self,
         state: RoomRuntimeState,
         outgoing: list[dict[str, Any]],
+        *,
+        end_early: bool = False,
     ) -> None:
         while True:
             async with self.session_factory() as session:
@@ -1133,26 +1202,25 @@ class AuctionManager:
                 )
                 pending = res.scalars().all()
 
-                # Nobody can buy anyone who's left (squads full, purses or overseas
-                # slots used up): mark the rest unsold in one go and end the auction,
-                # instead of putting hundreds of players on the block one by one.
+                # Save any remaining unsold players and completed squads together.
                 unsold_remaining = 0
-                if pending and not self._anyone_can_buy(state, pending):
+                if pending and (end_early or not self._anyone_can_buy(state, pending)):
                     await session.execute(
                         update(RoomPlayer)
                         .where(RoomPlayer.room_id == state.room_id, RoomPlayer.status == "PENDING")
                         .values(status="UNSOLD")
                     )
-                    await session.commit()
                     unsold_remaining = len(pending)
                     pending = []
 
                 if not pending:
+                    saved_teams = await save_completed_auction_teams(session, state.room_id)
                     state.timer.cancel()
                     state.status = "COMPLETED"
                     state.current_player = None
                     state.timer_remaining = 0
-                    saved_teams = await save_completed_auction_teams(session, state.room_id)
+                    state.passed_participant_ids.clear()
+                    state.auto_paused = False
                     outgoing.append(
                         {
                             "type": "AUCTION_COMPLETED",

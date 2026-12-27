@@ -37,6 +37,10 @@ export function useAuctionSocket(roomCode) {
           setRoomState(msg.data);
           break;
         }
+        case "SET_SKIPPED": {
+          appendLog(`Skipped ${msg.set_name} · Remaining players marked unsold`, "set");
+          break;
+        }
         case "SET_STARTED": {
           setRoomState((prev) =>
             prev
@@ -372,6 +376,11 @@ export function useAuctionSocket(roomCode) {
     [sendEvent]
   );
   const passPlayer = useCallback(() => sendEvent({ type: "PASS_PLAYER" }), [sendEvent]);
+  const endAuction = useCallback(() => sendEvent({ type: "END_AUCTION" }), [sendEvent]);
+  const skipSet = useCallback(
+    (id) => sendEvent({ type: "SKIP_SET", room_player_id: id }),
+    [sendEvent]
+  );
   const togglePauseResume = useCallback(() => sendEvent({ type: "PAUSE_RESUME" }), [sendEvent]);
 
   return {
@@ -385,5 +394,7 @@ export function useAuctionSocket(roomCode) {
     placeBid,
     passPlayer,
     togglePauseResume,
+    skipSet,
+    endAuction,
   };
 }

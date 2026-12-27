@@ -264,3 +264,88 @@ async def test_reconnect_snapshot_and_host_disconnect_failover(
         assert transfer_ev["host_user_id"] == u2["user"]["id"]
         pause_ev, _ = _recv_until(ws2, {"AUCTION_PAUSED"})
         assert "Host disconnected" in pause_ev["reason"]
+
+
+@pytest.mark.asyncio
+async def test_host_skips_sets_in_category_order(client, db_session_factory, sample_csv_paths):
+    sets, players = sample_csv_paths
+    with sets.open("a", encoding="utf-8") as catalog:
+        catalog.write("Capped Set 1,3,100,5\n")
+    with players.open("a", encoding="utf-8") as catalog:
+        catalog.write('Test Player,BAT,India,false,Capped Set 1,,"{""bat"":80}"\n')
+    await seed_sample_catalog(db_session_factory, sets, players)
+    host = _register_and_login(client, "skip_host", "skip@example.com")
+    guest = _register_and_login(client, "skip_guest", "guest@example.com")
+    room = client.post(
+        "/api/rooms",
+        headers={"Authorization": f"Bearer {host['access_token']}"},
+        json={"team_name": "GT", "starting_purse": 5000, "min_squad_size": 11,
+              "max_squad_size": 15, "max_overseas": 4, "default_bid_timer": 30},
+    ).json()
+    code = room["code"]
+    client.post(
+        f"/api/rooms/{code}/join",
+        headers={"Authorization": f"Bearer {guest['access_token']}"},
+        json={"team_name": "RR"},
+    )
+    manager = client.app.state.auction_manager
+    state = await manager.get_or_load_room(code)
+    uid = host["user"]["id"]
+    await manager.start_auction(state, uid)
+    assert state.current_player.set_name == "Marquee Set 1"
+    first = state.current_player.room_player_id
+    await manager.skip_set(state, guest["user"]["id"], first)
+    assert state.current_player.room_player_id == first
+    await manager.skip_set(state, uid, first)
+    await manager.skip_set(state, uid, first)
+    assert state.current_player.set_name == "Capped Set 1"
+    snapshot = await manager.build_snapshot(code)
+    assert snapshot["set_progress"][0]["unsold"] == 2
+    await manager.skip_set(state, uid, state.current_player.room_player_id)
+    assert state.current_player.set_name == "Uncapped Set 1"
+    await manager.skip_set(state, uid, state.current_player.room_player_id)
+    assert state.status == "COMPLETED"
+    manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_end_auction_requires_all_squads_and_host(client, db_session_factory, sample_csv_paths):
+    sets, players = sample_csv_paths
+    with players.open("a", encoding="utf-8") as catalog:
+        for i in range(20):
+            catalog.write(f'Player {i},BAT,India,false,Uncapped Set 1,,"{{""bat"":80}}"\n')
+    await seed_sample_catalog(db_session_factory, sets, players)
+    host = _register_and_login(client, "end_host", "endhost@example.com")
+    guest = _register_and_login(client, "end_guest", "endguest@example.com")
+    headers = [{"Authorization": f"Bearer {user['access_token']}"} for user in (host, guest)]
+    code = client.post(
+        "/api/rooms", headers=headers[0],
+        json={"team_name": "GT", "starting_purse": 5000, "min_squad_size": 11,
+              "max_squad_size": 15, "max_overseas": 4, "default_bid_timer": 60},
+    ).json()["code"]
+    client.post(f"/api/rooms/{code}/join", headers=headers[1], json={"team_name": "RR"})
+    manager = client.app.state.auction_manager
+    state = await manager.get_or_load_room(code)
+    ids = [user["user"]["id"] for user in (host, guest)]
+    await manager.start_auction(state, ids[0])
+    for i in range(23):
+        if i == 21:
+            await manager.end_auction(state, ids[0])
+            assert state.status == "IN_PROGRESS"  # 11 and 10
+        if i == 22:
+            await manager.end_auction(state, ids[1])
+            assert state.status == "IN_PROGRESS"
+        await manager.place_bid(state, ids[i % 2], state.current_player.effective_base_price)
+        if i == 22:
+            await manager.end_auction(state, ids[0])
+            assert state.status == "IN_PROGRESS"  # Live bid
+        await manager.pass_player(state, ids[1 - i % 2])
+    await manager.toggle_pause_resume(state, ids[0])
+    await manager.end_auction(state, ids[0])
+    snapshot = await manager.build_snapshot(code)
+    assert snapshot["status"] == "COMPLETED"
+    assert snapshot["total_pending_players"] == 0
+    assert snapshot["set_progress"][-1]["unsold"] == 1
+    for auth, size in zip(headers, [12, 11]):
+        assert len(client.get("/api/users/me/teams/latest", headers=auth).json()["players"]) == size
+    manager.shutdown()

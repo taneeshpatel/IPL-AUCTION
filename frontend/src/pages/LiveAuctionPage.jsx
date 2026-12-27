@@ -3,6 +3,7 @@ import {
   Clock,
   Crown,
   Eye,
+  Flag,
   Gavel,
   ListOrdered,
   Globe,
@@ -89,6 +90,8 @@ export function LiveAuctionPage({
   onPlaceBid,
   onPassPlayer,
   onTogglePause,
+  onSkipSet,
+  onEndAuction,
   onGoToMyTeams,
   onLeaveRoom,
 }) {
@@ -105,6 +108,9 @@ export function LiveAuctionPage({
 
   const isPaused = roomState.status === "PAUSED";
   const isCompleted = roomState.status === "COMPLETED";
+  const allReady = roomState.participants.length > 0 && roomState.participants.every(
+    (team) => team.players_bought_count >= roomState.min_squad_size
+  );
 
   const isHighestBidder =
     myParticipant && roomState.highest_bidder_participant_id === myParticipant.id;
@@ -320,6 +326,39 @@ export function LiveAuctionPage({
           >
             Teams
           </Button>
+          {isHost && allReady && (
+            <Button
+              variant="outline"
+              size="sm"
+              icon={Flag}
+              disabled={roomState.highest_bidder_participant_id != null}
+              title={roomState.highest_bidder_participant_id != null
+                ? "Wait for the active bid to settle"
+                : "Save squads and finish the auction"}
+              onClick={() => {
+                if (window.confirm("End the auction for everyone? Squads will be saved and all remaining players marked unsold. This cannot be undone.")) {
+                  onEndAuction();
+                }
+              }}
+            >
+              End Auction
+            </Button>
+          )}
+          {isHost && player && !isCompleted && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={SkipForward}
+              disabled={isPaused || roomState.highest_bidder_participant_id != null}
+              onClick={() => {
+                if (window.confirm(`Skip ${player.set_name}? The current player and all remaining players in this set will be marked unsold.`)) {
+                  onSkipSet(player.room_player_id);
+                }
+              }}
+            >
+              Skip Set
+            </Button>
+          )}
           {isHost && (
             <Button variant="ghost" size="sm" icon={isPaused ? Play : Pause} onClick={onTogglePause}>
               {isPaused ? "Resume" : "Pause"}

@@ -1,3 +1,4 @@
+import random
 import secrets
 import string
 
@@ -85,6 +86,17 @@ async def create_room(
     )
     session.add(host_participant)
 
+    # Keep marquee and custom sets in place, reusing only the numbered category slots.
+    categories = {
+        p.auction_set.set_order: p.auction_set.name.casefold()
+        for p in catalog_players
+        if p.auction_set.name.casefold().startswith(("capped ", "uncapped "))
+    }
+    capped = [n for n, name in categories.items() if name.startswith("capped ")]
+    uncapped = [n for n, name in categories.items() if name.startswith("uncapped ")]
+    random.shuffle(capped)
+    random.shuffle(uncapped)
+    room_order = dict(zip(capped + uncapped, sorted(categories)))
     for player in catalog_players:
         eff_price = (
             player.base_price_override
@@ -95,7 +107,7 @@ async def create_room(
             RoomPlayer(
                 room_id=room.id,
                 player_id=player.id,
-                set_order=player.auction_set.set_order,
+                set_order=room_order.get(player.auction_set.set_order, player.auction_set.set_order),
                 set_name=player.auction_set.name,
                 effective_base_price=eff_price,
                 status="PENDING",
