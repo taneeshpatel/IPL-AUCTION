@@ -1265,7 +1265,11 @@ class AuctionManager:
                         }
                     )
 
-            chosen = random.choice(pending_in_set)
+            first_player = next(
+                (rp for rp in pending_in_set if rp.player and rp.player.game_order == 1),
+                None,
+            )
+            chosen = first_player if first_player is not None else random.choice(pending_in_set)
             assert chosen.player is not None
 
             state.current_player = ActivePlayerRuntime(

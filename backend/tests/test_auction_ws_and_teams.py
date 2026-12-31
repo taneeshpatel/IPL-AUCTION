@@ -349,3 +349,60 @@ async def test_end_auction_requires_all_squads_and_host(client, db_session_facto
     for auth, size in zip(headers, [12, 11]):
         assert len(client.get("/api/users/me/teams/latest", headers=auth).json()["players"]) == size
     manager.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_game_order_one_is_always_dealt_first(client, db_session_factory):
+    from app.modules.players.models import AuctionSet, Player
+
+    async with db_session_factory() as session:
+        marquee = AuctionSet(name="Marquee 1", code="M1", set_order=1, base_price=200, bid_timer_seconds=20)
+        session.add(marquee)
+        await session.flush()
+        for i in range(10):
+            session.add(
+                Player(
+                    external_id=f"T_{i}",
+                    name=f"Other {i}",
+                    role="BAT",
+                    country="India",
+                    is_overseas=False,
+                    set_id=marquee.id,
+                    game_order=i + 2,
+                )
+            )
+        session.add(
+            Player(
+                external_id="IPL27_467",
+                name="MS Dhoni",
+                role="WK",
+                country="India",
+                is_overseas=False,
+                set_id=marquee.id,
+                base_price_override=700,
+                ovr=99,
+                batting_position="finisher",
+                game_order=1,
+            )
+        )
+        await session.commit()
+
+    host = _register_and_login(client, "dhoni_host", "dhonihost@example.com")
+    guest = _register_and_login(client, "dhoni_guest", "dhoniguest@example.com")
+    code = client.post(
+        "/api/rooms",
+        headers={"Authorization": f"Bearer {host['access_token']}"},
+        json={"team_name": "CSK", "starting_purse": 5000, "min_squad_size": 11,
+              "max_squad_size": 15, "max_overseas": 4, "default_bid_timer": 20},
+    ).json()["code"]
+    client.post(
+        f"/api/rooms/{code}/join",
+        headers={"Authorization": f"Bearer {guest['access_token']}"},
+        json={"team_name": "MI"},
+    )
+    manager = client.app.state.auction_manager
+    state = await manager.get_or_load_room(code)
+    await manager.start_auction(state, host["user"]["id"])
+    assert state.current_player.name == "MS Dhoni"
+    assert state.current_player.effective_base_price == 700
+    manager.shutdown()

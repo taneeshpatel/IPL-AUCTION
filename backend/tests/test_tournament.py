@@ -58,7 +58,10 @@ def lineups(n=6):
 
 def test_catalog():
     pp = players()
-    assert len(pp) == 466
+    assert len(pp) == 467
+    assert pp[0]["name"] == "MS Dhoni"
+    assert pp[0]["role"] == "WK"
+    assert not pp[0]["os"]
     assert all(0 <= p["games"] <= 10 for p in pp)
     assert all(p["form"] == p["ability"] for p in pp if not p["games"])
     assert sum(p["games"] > 0 for p in pp) > 300
