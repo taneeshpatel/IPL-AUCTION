@@ -7,6 +7,7 @@ Batters and wicketkeepers are rated by where they bat:
 All-rounders and bowlers use their player overall (ovr).
 Team overall = average over all 11 slots; an empty slot (squad under 11) counts as 0.
 """
+
 from typing import Any
 
 XI_SIZE = 11
@@ -26,7 +27,9 @@ def phase_for(role: str, position: int) -> str:
 _PHASE_KEY = {"PP": "bat_pp", "MID": "bat_mid", "DEATH": "bat_death"}
 
 
-def slot_rating(role: str, position: int, ovr: int | None, sim_stats: dict[str, Any] | None) -> float:
+def slot_rating(
+    role: str, position: int, ovr: int | None, sim_stats: dict[str, Any] | None
+) -> float:
     stats = sim_stats or {}
     phase = phase_for(role, position)
     if phase == "OVR":

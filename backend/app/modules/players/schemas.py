@@ -143,8 +143,17 @@ class PlayerRowSchema(BaseModel):
             "bowl_mid",
             "bowl_death",
             "ovr",
+            "ability",
+            "potential",
+            "form",
+            "bat_form",
+            "bowl_form",
+            "form_games",
+            "fielding",
         )
-        if d.get("sim_stats") in (None, "") and any(k in d and d[k] not in (None, "") for k in stat_keys):
+        if d.get("sim_stats") in (None, "") and any(
+            k in d and d[k] not in (None, "") for k in stat_keys
+        ):
             stats: dict[str, Any] = {}
             for k in stat_keys:
                 if d.get(k) not in (None, ""):
@@ -155,6 +164,27 @@ class PlayerRowSchema(BaseModel):
                 stats["bowl"] = stats["bowl_ovr"]
             if d.get("batting_position") not in (None, ""):
                 stats["batting_position"] = str(d["batting_position"]).strip()
+            for key in ("last_seen", "as_of", "form_matches", "cricsheet_id"):
+                if d.get(key):
+                    stats[key] = d[key]
+            code = str(d.get("game_set", "")).lstrip("U")
+            if code.startswith("SP") or d.get("name") in (
+                "Rashid Khan",
+                "Sunil Narine",
+                "Ravindra Jadeja",
+                "Axar Patel",
+                "Abhishek Sharma",
+                "Washington Sundar",
+            ):
+                stats["style"] = "spin"
+            elif code.startswith("FA") or d.get("name") in (
+                "Jasprit Bumrah",
+                "Pat Cummins",
+                "Hardik Pandya",
+                "Cameron Green",
+                "Sam Curran",
+            ):
+                stats["style"] = "pace"
             d["sim_stats"] = stats
 
         return d
@@ -182,7 +212,9 @@ class PlayerRowSchema(BaseModel):
         upper = v.strip().upper()
         mapped = ROLE_ALIASES.get(upper)
         if mapped is None:
-            raise ValueError(f"Invalid role '{v}'. Must be one of {VALID_ROLES} or BA/B")
+            raise ValueError(
+                f"Invalid role '{v}'. Must be one of {VALID_ROLES} or BA/B"
+            )
         return mapped
 
     @field_validator("is_overseas", mode="before")

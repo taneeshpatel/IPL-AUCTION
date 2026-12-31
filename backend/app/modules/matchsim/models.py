@@ -13,17 +13,26 @@ def _now() -> datetime:
 
 
 class MatchSim(Base):
-    """One Match Sim per finished auction room. PICKING until every team locks an XI, then DONE."""
+    """A finished auction's lineup selection, shared playback clock and results."""
 
     __tablename__ = "match_sims"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     room_id: Mapped[int] = mapped_column(
-        ForeignKey("rooms.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+        ForeignKey("rooms.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PICKING")
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, nullable=False
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    season: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     lineups: Mapped[list["MatchSimLineup"]] = relationship(
         back_populates="match_sim", cascade="all, delete-orphan"
@@ -35,7 +44,9 @@ class MatchSimLineup(Base):
 
     __tablename__ = "match_sim_lineups"
     __table_args__ = (
-        UniqueConstraint("match_sim_id", "participant_id", name="uq_match_sim_lineups_participant"),
+        UniqueConstraint(
+            "match_sim_id", "participant_id", name="uq_match_sim_lineups_participant"
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -43,11 +54,16 @@ class MatchSimLineup(Base):
         ForeignKey("match_sims.id", ondelete="CASCADE"), nullable=False, index=True
     )
     participant_id: Mapped[int] = mapped_column(
-        ForeignKey("room_participants.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("room_participants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     room_player_ids: Mapped[list[Any]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=False
     )
-    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    tactics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, nullable=False
+    )
 
     match_sim: Mapped["MatchSim"] = relationship(back_populates="lineups")

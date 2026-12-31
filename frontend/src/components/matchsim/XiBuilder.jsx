@@ -1,3 +1,4 @@
+import { Tactics } from "./Tactics";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Lock, Plus, X } from "lucide-react";
 import { Button } from "../ui/Button";
@@ -25,7 +26,17 @@ function zoneFor(position) {
  * No drag and drop: tap Add to fill the selected (or first empty) slot, and
  * move players with the arrow buttons, so it works by thumb and by keyboard.
  */
-export function XiBuilder({ squad, required, savedLineup, saving, error, onSubmit, onCancel }) {
+export function XiBuilder({
+  tournament,
+  tactics,
+  squad,
+  required,
+  savedLineup,
+  saving,
+  error,
+  onSubmit,
+  onCancel,
+}) {
   const [slots, setSlots] = useState(() => initialSlots(required, savedLineup));
   const [target, setTarget] = useState(null);
   const [announce, setAnnounce] = useState("");
@@ -86,7 +97,8 @@ export function XiBuilder({ squad, required, savedLineup, saving, error, onSubmi
           </div>
           {required < 11 && (
             <p className="xi__note">
-              You bought {required} players, so all of them play. The other {11 - required} slots count as empty.
+              You bought {required} players, so all of them play. The other {11 - required} slots count as
+              empty.
             </p>
           )}
           <ol className="xi-slots">
@@ -94,7 +106,7 @@ export function XiBuilder({ squad, required, savedLineup, saving, error, onSubmi
               const pos = i + 1;
               const zone = zoneFor(pos);
               const player = byId[id];
-              const phase = player ? phaseFor(player.role, pos) : null;
+              const phase = player ? phaseFor(tournament ? "BAT" : player.role, pos) : null;
               const zoneStart = zone && zone.from === pos;
               return (
                 <li key={pos} className="xi-slots__item">
@@ -102,11 +114,14 @@ export function XiBuilder({ squad, required, savedLineup, saving, error, onSubmi
                     <div className="xi-zone">
                       <span>{zone.title}</span>
                       <span className="xi-zone__phase">
-                        {zone.from === zone.to ? `No. ${zone.from}` : `No. ${zone.from}–${zone.to}`} · {zone.phase}
+                        {zone.from === zone.to ? `No. ${zone.from}` : `No. ${zone.from}–${zone.to}`} ·{" "}
+                        {zone.phase}
                       </span>
                     </div>
                   )}
-                  <div className={`xi-slot ${player ? "" : "xi-slot--empty"} ${target === i ? "is-target" : ""}`}>
+                  <div
+                    className={`xi-slot ${player ? "" : "xi-slot--empty"} ${target === i ? "is-target" : ""}`}
+                  >
                     <span className="xi-slot__no tabular" aria-hidden="true">
                       {pos}
                     </span>
@@ -183,15 +198,20 @@ export function XiBuilder({ squad, required, savedLineup, saving, error, onSubmi
                     <span className="xi-slot__name">{p.name}</span>
                     <span className="xi-slot__meta">
                       <RoleBadge role={p.role} size="sm" />
+                      {tournament && p.eligible && <span>Can bowl</span>}
                       {p.is_overseas && <span className="xi-os">OS</span>}
                     </span>
+                    {tournament && <small className="muted">{[p.form_label, ...p.traits].join(" · ")}</small>}
                   </span>
                   <Button
                     size="sm"
                     variant="outline"
                     icon={Plus}
                     onClick={() => add(p)}
-                    disabled={complete && target == null}
+                    disabled={
+                      (complete && target == null) ||
+                      (tournament && p.is_overseas && overseas >= 4 && !byId[slots[target]]?.is_overseas)
+                    }
                     aria-label={`Add ${p.name}${target != null ? ` at No. ${target + 1}` : ""}`}
                   >
                     {target != null ? `No. ${target + 1}` : "Add"}
@@ -203,10 +223,26 @@ export function XiBuilder({ squad, required, savedLineup, saving, error, onSubmi
         </section>
       </div>
 
+      {tournament && complete && (
+        <Tactics
+          key={[...slots].sort().join("-")}
+          xi={slots.map((id) => byId[id])}
+          bench={bench}
+          initial={savedLineup && savedLineup.every((id) => picked.has(id)) ? tactics : null}
+          saving={saving}
+          submit={(plan) => onSubmit(slots, plan)}
+        />
+      )}
       <div className="xi-bar">
         <div className="xi-bar__score">
           <span className="eyebrow">Team overall</span>
-          <span className="xi-bar__hidden">Revealed when every XI is in</span>
+          <span className="xi-bar__hidden">
+            {tournament
+              ? complete
+                ? "Set tactics above"
+                : `Pick ${required - filled} more · ${overseas}/4 OS`
+              : "Revealed when every XI is in"}
+          </span>
         </div>
         {error && (
           <p className="field__error xi-bar__error" role="alert">
@@ -219,16 +255,18 @@ export function XiBuilder({ squad, required, savedLineup, saving, error, onSubmi
               Cancel
             </Button>
           )}
-          <Button
-            variant="live"
-            size="lg"
-            icon={Lock}
-            loading={saving}
-            disabled={!complete}
-            onClick={() => onSubmit(slots)}
-          >
-            {complete ? "Lock in XI" : `Pick ${required - filled} more`}
-          </Button>
+          {!tournament && (
+            <Button
+              variant="live"
+              size="lg"
+              icon={Lock}
+              loading={saving}
+              disabled={!complete}
+              onClick={() => onSubmit(slots)}
+            >
+              {complete ? "Lock in XI" : `Pick ${required - filled} more`}
+            </Button>
+          )}
         </div>
       </div>
       <p className="sr-only" aria-live="polite">

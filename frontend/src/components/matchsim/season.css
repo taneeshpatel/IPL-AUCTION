@@ -1,0 +1,133 @@
+.season {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--text);
+}
+.season-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-3);
+}
+.season-grid label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.season select {
+  width: 100%;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 10px;
+}
+.season-panel,
+.season details,
+.season-charts {
+  background: var(--surface);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+.season summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.season-score {
+  font: clamp(32px, 5vw, 60px) var(--font-display);
+}
+.season-score small {
+  color: var(--text-muted);
+  font: 16px var(--font-sans);
+}
+.season-actions,
+.season-fixture {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.season-panel .season-actions {
+  margin-top: 14px;
+}
+.season-fixture {
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.season-ball {
+  background: var(--surface-3);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+}
+.season-scroll {
+  overflow: auto;
+  max-height: 55vh;
+  margin: 12px 0;
+}
+.season table {
+  width: 100%;
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.season td,
+.season th {
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+}
+.season th {
+  color: var(--gold);
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.season td:first-child,
+.season th:first-child {
+  text-align: left;
+}
+.season-feed {
+  max-height: 270px;
+  overflow: auto;
+  font-size: 14px;
+}
+.season-feed b {
+  color: var(--gold);
+  margin-right: 8px;
+}
+.season-charts svg {
+  width: 100%;
+  max-height: 235px;
+  display: block;
+  margin: 10px auto;
+}
+.xi-slot__who small {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: normal;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .season-toss {
+    animation: season-arrive 0.45s ease-out;
+  }
+  @keyframes season-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}

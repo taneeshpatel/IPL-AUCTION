@@ -336,7 +336,17 @@ export function LiveAuctionPage({
                 ? "Wait for the active bid to settle"
                 : "Save squads and finish the auction"}
               onClick={() => {
-                if (window.confirm("End the auction for everyone? Squads will be saved and all remaining players marked unsold. This cannot be undone.")) {
+                const short = roomState.participants.filter(({ bought_players: squad }) =>
+                  !squad.some(p => p.role === "WK") ||
+                  squad.filter(p => ["BOWL", "AR"].includes(p.role)).length < 5 ||
+                  squad.filter(p => !p.is_overseas).length < 7 ||
+                  Number(!squad.some(p => p.role === "WK" && !p.is_overseas)) +
+                    Math.max(0, 5 - squad.filter(p => ["BOWL", "AR"].includes(p.role) && !p.is_overseas).length) > 4
+                );
+                const warning = short.length
+                  ? "These teams cannot field a legal tournament XI yet: " + short.map(p => p.team_name).join(", ") + ". Ending now will block tournament play.\n\n"
+                  : "";
+                if (window.confirm(warning + "End the auction for everyone? Squads will be saved and all remaining players marked unsold. This cannot be undone.")) {
                   onEndAuction();
                 }
               }}

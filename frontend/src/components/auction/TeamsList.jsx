@@ -72,6 +72,11 @@ export function TeamsList({ roomState, myParticipantId }) {
             </button>
             {expanded && (
               <ul className="team__squad" id={panelId}>
+                <li className="team__squad-empty">
+                  Match Sim · WK {p.bought_players.filter(bp => bp.role === "WK").length}/1
+                  {" · "}Bowling options {p.bought_players.filter(bp => ["BOWL", "AR"].includes(bp.role)).length}/5
+                  {" · "}Indian {p.players_bought_count - p.overseas_bought_count}/7
+                </li>
                 {p.bought_players.length === 0 ? (
                   <li className="team__squad-empty">No players bought yet</li>
                 ) : (

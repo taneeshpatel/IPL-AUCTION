@@ -8,6 +8,8 @@ import { StatusBanner } from "../ui/StatusBanner";
 import { TeamChip } from "../ui/TeamChip";
 import { teamCode, teamColor } from "../../utils/teams";
 import { PHASE_LABEL, formatScore } from "../../utils/matchSim";
+import { Tournament } from "./Tournament";
+import { controlSeason } from "../../api/matchSim";
 import { XiBuilder } from "./XiBuilder";
 
 const POLL_MS = 3000;
@@ -18,7 +20,11 @@ function WinnerMoment({ teams, score }) {
   const lead = teams[0];
   const code = teamCode(lead);
   return (
-    <div className="moment moment--sold moment--winner" aria-hidden="true" style={{ "--team": teamColor(lead) }}>
+    <div
+      className="moment moment--sold moment--winner"
+      aria-hidden="true"
+      style={{ "--team": teamColor(lead) }}
+    >
       <div className="moment__inner">
         <Trophy className="winner__trophy" size={88} strokeWidth={1.5} aria-hidden="true" />
         <span className="stamp stamp--sold">{teams.length > 1 ? "Joint winners" : "Winner"}</span>
@@ -79,7 +85,8 @@ function Results({ state, myParticipantId }) {
       {top && (
         <div className="sim-champ" style={{ "--team": teamColor(top.team_name) }}>
           <div className="sim-champ__label">
-            <Trophy size={18} aria-hidden="true" /> {winners.length > 1 ? "Joint winners" : "Match Sim winner"}
+            <Trophy size={18} aria-hidden="true" />{" "}
+            {winners.length > 1 ? "Joint winners" : "Match Sim winner"}
           </div>
           <div className="sim-champ__teams">
             {winners.map((w) => (
@@ -118,10 +125,13 @@ function Results({ state, myParticipantId }) {
 
 /**
  * Match Sim, shown in a finished room. The host opens it, every team picks
- * and orders an XI, and once all are locked in the highest team overall wins.
+ * and orders an XI, and the host controls shared tournament playback.
  * Polls the REST endpoint while picking so every screen moves on together.
  */
 export function MatchSim({ roomCode }) {
+  const [replay, setReplay] = useState(null);
+  const request = useRef(0);
+  const pending = useRef(false);
   const [state, setState] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [offline, setOffline] = useState(false);
@@ -133,16 +143,22 @@ export function MatchSim({ roomCode }) {
   const prevStatus = useRef(null);
 
   const load = useCallback(async () => {
+    const id = ++request.current;
+    pending.current = true;
     try {
-      const next = await getMatchSim(roomCode);
+      const next = await getMatchSim(roomCode, replay);
+      if (id !== request.current) return;
       setState(next);
       setLoadError(null);
       setOffline(false);
     } catch (err) {
+      if (id !== request.current) return;
       if (err.status) setLoadError(err.message);
       else setOffline(true);
+    } finally {
+      if (id === request.current) pending.current = false;
     }
-  }, [roomCode]);
+  }, [roomCode, replay]);
 
   useEffect(() => {
     load();
@@ -150,10 +166,15 @@ export function MatchSim({ roomCode }) {
 
   const status = state?.status;
   useEffect(() => {
-    if (!status || status === "DONE") return undefined;
-    const id = setInterval(load, POLL_MS);
+    if (!status || status === "DONE" || saving) return undefined;
+    const id = setInterval(
+      () => {
+        if (!pending.current) load();
+      },
+      status === "LIVE" ? 1600 : POLL_MS,
+    );
     return () => clearInterval(id);
-  }, [status, load]);
+  }, [status, load, saving]);
 
   // Winner reveal: once per room per browser tab, when results first arrive.
   useEffect(() => {
@@ -163,7 +184,9 @@ export function MatchSim({ roomCode }) {
       const names = state.winner_team_names;
       const top = state.results?.[0];
       setAnnouncement(
-        `Match Sim result: ${names.join(" and ")} ${names.length > 1 ? "share the win" : "wins"} with a team overall of ${formatScore(top?.score)}`
+        state.tournament
+          ? names[0] + " win the tournament"
+          : `Match Sim result: ${names.join(" and ")} ${names.length > 1 ? "share the win" : "wins"} with a team overall of ${formatScore(top?.score)}`,
       );
       if (!sessionStorage.getItem(key)) {
         sessionStorage.setItem(key, "1");
@@ -175,6 +198,8 @@ export function MatchSim({ roomCode }) {
   }, [state, roomCode]);
 
   async function handleStart() {
+    request.current++;
+    pending.current = false;
     setSaving(true);
     setActionError(null);
     try {
@@ -186,12 +211,30 @@ export function MatchSim({ roomCode }) {
     }
   }
 
-  async function handleSubmit(slots) {
+  async function handleSubmit(slots, tactics) {
+    request.current++;
+    pending.current = false;
     setSaving(true);
     setActionError(null);
     try {
-      setState(await submitLineup(roomCode, slots));
+      setState(await submitLineup(roomCode, slots, tactics));
       setEditing(false);
+    } catch (err) {
+      setActionError(err.message);
+      load();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleControl(action) {
+    request.current++;
+    pending.current = false;
+    setSaving(true);
+    setActionError(null);
+    try {
+      setState(await controlSeason(roomCode, action, state.season.finished));
+      setReplay(null);
     } catch (err) {
       setActionError(err.message);
       load();
@@ -231,8 +274,7 @@ export function MatchSim({ roomCode }) {
   const me = state.teams.find((t) => t.participant_id === state.my_participant_id);
   const lockedCount = state.teams.filter((t) => t.submitted).length;
   const iHaveSquad = state.my_squad.length > 0;
-  const showBuilder =
-    state.status === "PICKING" && me && iHaveSquad && (editing || !state.my_lineup);
+  const showBuilder = state.status === "PICKING" && me && iHaveSquad && (editing || !state.my_lineup);
 
   return (
     <section id="match-sim" className="sim" aria-labelledby="sim-title">
@@ -241,23 +283,36 @@ export function MatchSim({ roomCode }) {
           <Shield size={14} aria-hidden="true" /> Match Sim
         </span>
         <h2 id="sim-title" className="sim__title">
-          {state.status === "DONE"
-            ? "Final verdict"
-            : state.status === "PICKING"
-              ? showBuilder
-                ? "Pick your playing XI"
-                : "Waiting for every XI"
-              : "Who has the best XI?"}
+          {state.season
+            ? state.season.champion
+              ? "Season results"
+              : "Tournament centre"
+            : state.status === "DONE"
+              ? "Final verdict"
+              : state.status === "PICKING"
+                ? showBuilder
+                  ? "Pick your playing XI"
+                  : "Waiting for every XI"
+                : "Ready for the season?"}
         </h2>
-        {state.status !== "DONE" && (
+        {!state.season && state.status !== "DONE" && (
           <p className="sim__lede">
-            Batters and keepers at No. 1–3 are judged on powerplay, No. 4–5 on middle overs and No. 6–11 on
-            death overs. All-rounders and bowlers count their overall. Ratings stay hidden; every team's
-            overall is revealed once all XIs are locked in, and the highest wins.
+            {state.status === "PICKING" && !state.tournament
+              ? "Classic auction · highest team rating wins."
+              : "Double round robin and playoffs. Pick 11 with a keeper, at least five bowlers and at most four overseas players. Batting order, form and bowling phases matter."}
           </p>
         )}
       </div>
 
+      {state.tournament && (
+        <small className="muted">
+          Form uses up to 10 recent T20 appearances from{" "}
+          <a href="https://cricsheet.org/" target="_blank" rel="noreferrer">
+            Cricsheet
+          </a>
+          . Estimated means no matched sample. Potential and venue effects are simulation estimates.
+        </small>
+      )}
       {offline && (
         <StatusBanner tone="warn" icon={WifiOff}>
           Connection lost. Showing the last update; retrying...
@@ -287,6 +342,8 @@ export function MatchSim({ roomCode }) {
 
       {showBuilder && (
         <XiBuilder
+          tournament={state.tournament}
+          tactics={state.tactics}
           squad={state.my_squad}
           required={state.my_required}
           savedLineup={state.my_lineup}
@@ -305,7 +362,7 @@ export function MatchSim({ roomCode }) {
             </span>
             <span>
               teams locked in.
-              {me && state.my_lineup ? " Results appear the moment the last XI is in." : ""}
+              {me && state.my_lineup ? " The host can start playback once all teams are ready." : ""}
               {me && !iHaveSquad ? " You didn't buy anyone, so you sit this one out." : ""}
               {!me ? " You're watching this room." : ""}
             </span>
@@ -319,8 +376,33 @@ export function MatchSim({ roomCode }) {
         </div>
       )}
 
-      {state.status === "DONE" && <Results state={state} myParticipantId={state.my_participant_id} />}
+      {state.season && (
+        <Tournament
+          data={state.season}
+          host={state.is_host}
+          busy={saving}
+          control={handleControl}
+          replay={replay}
+          select={setReplay}
+        />
+      )}
+      {!state.season && state.status === "DONE" && (
+        <Results state={state} myParticipantId={state.my_participant_id} />
+      )}
 
+      {winnerShown && state.season?.champion && (
+        <div
+          className="moment moment--winner"
+          aria-hidden="true"
+          style={{ "--team": teamColor(state.season.champion) }}
+        >
+          <div className="moment__inner">
+            <Trophy size={88} className="winner__trophy" />
+            <span className="stamp stamp--sold">Champions</span>
+            <span className="moment__player">{state.season.champion}</span>
+          </div>
+        </div>
+      )}
       {winnerShown && state.results?.length > 0 && (
         <WinnerMoment teams={state.winner_team_names} score={state.results[0].score} />
       )}

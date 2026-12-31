@@ -11,6 +11,9 @@ class SquadPlayerOut(BaseModel):
     country: str
     is_overseas: bool
     sold_price: int | None = None
+    eligible: bool = False
+    form_label: str = ""
+    traits: list[str] = []
 
 
 class MatchSimTeamOut(BaseModel):
@@ -42,12 +45,15 @@ class TeamResultOut(BaseModel):
 
 class MatchSimStateOut(BaseModel):
     room_code: str
-    status: Literal["NOT_STARTED", "PICKING", "DONE"]
+    status: Literal["NOT_STARTED", "PICKING", "LIVE", "DONE"]
     room_completed: bool
     is_host: bool
     xi_size: int
     my_participant_id: int | None = None
     my_required: int = 0
+    tournament: bool = False
+    season: dict | None = None
+    tactics: dict | None = None
     my_squad: list[SquadPlayerOut] = []
     my_lineup: list[int] | None = None
     teams: list[MatchSimTeamOut] = []
@@ -55,5 +61,18 @@ class MatchSimStateOut(BaseModel):
     winner_team_names: list[str] = []
 
 
+class ControlRequest(BaseModel):
+    action: Literal["0", "1", "5", "20", "100", "innings", "match", "finish"]
+    expected_match: int
+
+
 class SubmitLineupRequest(BaseModel):
+    captain: int | None = None
+    keeper: int | None = None
+    batting: Literal["balanced", "attack", "protect"] = "balanced"
+    bowling: Literal["balanced", "attack", "contain"] = "balanced"
+    toss: Literal["bat", "chase"] = "chase"
+    impact: int | None = None
+    replace: int | None = None
+    overs: list[int] | None = Field(default=None, max_length=20)
     room_player_ids: list[int] = Field(..., min_length=1, max_length=11)
